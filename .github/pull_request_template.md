@@ -1,4 +1,4 @@
-Cierra #
+Closes #
 
 **Pieza:** <!-- por ejemplo: búsqueda BM25 -->
 

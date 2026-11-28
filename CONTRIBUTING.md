@@ -85,7 +85,7 @@ git push -u origin <tu-nombre>/<pieza>
 ### Paso 4. Abre el PR
 
 1. Al hacer `push`, GitHub muestra un botón amarillo **Compare & pull request** en la página del repositorio. Si no aparece: pestaña *Pull requests* → *New pull request* → escoge tu rama (o tu fork) como origen y `main` de `Mr-Percival/rag-legal-unal` como destino.
-2. Llena la plantilla: qué pieza es, tu número, cómo se corre y notas. Deja `Cierra #<número de tu issue>` arriba: así el issue se cierra solo cuando se una el PR.
+2. Llena la plantilla: qué pieza es, tu número, cómo se corre y notas. Deja `Closes #<número de tu issue>` arriba (en inglés: GitHub no reconoce «Cierra»); así el issue se cierra solo cuando se una el PR.
 3. Mueve tu tarjeta a *En revisión*.
 
 Puedes abrir el PR antes de terminar, como **borrador** (*Create draft pull request*), para pedir opinión a mitad de camino.
