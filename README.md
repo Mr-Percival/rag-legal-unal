@@ -1,65 +1,111 @@
-# RAG Legal UNAL
+# RAG Legal UNAL: refactor agéntico
 
 Proyecto del **Semillero AtarraIA (Redes Neuronales)** de la Universidad Nacional de Colombia, sede Medellín.
 
-Vamos a construir un sistema al que le preguntes por la normativa de la UNAL (acuerdos, resoluciones, estatutos y reglamentos) y te responda **citando la norma exacta**, no inventándose la respuesta.
+Un sistema al que le preguntas por la normativa de la UNAL (acuerdos, resoluciones, estatutos y reglamentos) y te responde **citando el texto exacto de la norma**, no inventándose la respuesta.
 
-**Página del proyecto:** https://mr-percival.github.io/rag-legal-unal/ · **Tablero:** https://github.com/users/Mr-Percival/projects/1
+> Esta rama (`refactor/graph-pageindex-naive-rag`) es una propuesta de rediseño. Cambia un pipeline fijo de «buscar y responder» por un **agente** que elige cómo buscar entre varias herramientas. El detalle técnico está en [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
 
-## Empieza aquí
+## La idea en una frase
 
-1. **Tu tarea de esta semana:** [`tareas/sprint-1-cierre.md`](tareas/sprint-1-cierre.md). Busca tu nombre: dice qué construyes, el contrato y cuándo está hecho.
-2. **Tu issue:** está enlazado en esa guía y en el [tablero](https://github.com/users/Mr-Percival/projects/1). Las dudas de tu pieza van como comentario ahí.
-3. **Cómo entregar:** [`CONTRIBUTING.md`](CONTRIBUTING.md), con los comandos de git paso a paso (rama o fork, commit y pull request).
-4. **Prueba que todo corre** en tu computador (Python 3.11 o superior):
-   ```bash
-   git clone https://github.com/Mr-Percival/rag-legal-unal.git
-   cd rag-legal-unal
-   pip install -r requirements.txt
-   python evaluar.py rag.buscar_simple       # imprime recall@5 y MRR del buscador de referencia
-   python -m rag.pipeline "¿Puedo aplazar el semestre?"
-   ```
+En lugar de buscar siempre de la misma forma, un agente lee la pregunta, la reformula con el vocabulario de la norma, elige la herramienta de búsqueda que mejor sirve (por significado, por palabras clave, por la estructura del documento o por las relaciones entre normas), puede hacer varias consultas y responde citando un artículo cuya cita se verifica por código.
 
-## Cómo funciona un RAG
+## Por qué cambiar el enfoque
 
-El modelo no se sabe la normativa. Piénsalo como un examen a libro abierto: primero se buscan las páginas que sirven y solo con eso se responde, citando.
+Un RAG ingenuo parte las normas en pedazos, busca los 5 más parecidos a la pregunta y se los pasa a un modelo de lenguaje. Funciona como punto de partida, pero la normativa tiene características que lo hacen quedarse corto:
 
-1. **Normas:** las guardamos a mano del [Régimen Legal de la UNAL](http://www.legal.unal.edu.co) como Markdown en `datos/normas/`.
-2. **Chunks:** las partimos en pedazos con sentido (artículo, parágrafo): `rag/partir.py`.
-3. **Búsqueda:** por palabras (BM25) y por significado (embeddings) encontramos los 5 pedazos que más tienen que ver con la pregunta: `rag/buscar_*.py`.
-4. **LLM + contexto:** le pasamos al modelo la pregunta y esos pedazos, y le pedimos que responda solo con eso: `rag/responder.py`.
-5. **Cita verificada:** comprobamos por código que la frase citada existe en el artículo: `rag/verificar_cita.py`. Si no hay sustento, el sistema dice «no encontré sustento».
-6. **Medición:** `evaluar.py` le pasa un examen de 73 preguntas y da el número de aciertos.
+- **La gente no pregunta como está escrita la norma.** «Ya me llegó el correo de que pasé, ¿ya soy estudiante?» no comparte palabras con «la calidad de estudiante se adquiere mediante la matrícula inicial». Hay que **reformular** antes de buscar.
+- **Las normas tienen estructura.** Norma > capítulo > sección > artículo > parágrafo. Una pregunta como «¿qué dice el estatuto sobre cancelaciones?» se responde con una sección completa, no con un pedazo suelto. Hay que poder **navegar el árbol** del documento.
+- **Las normas se modifican, se derogan y se citan entre sí.** Un artículo puede estar modificado por un acuerdo posterior, o remitir a otros artículos («los Artículos 9 y 10 de este estatuto»). Eso es un **grafo**, y un buscador de pedazos no lo ve.
+- **Algunas preguntas dependen de un término exacto.** Siglas como «P.A.P.A.» o números de artículo se encuentran mejor **por palabras clave** que por significado.
 
-## Mapa del repositorio
+Ninguna técnica de búsqueda gana en todos los casos. La propuesta es darle varias a un agente y dejar que elija.
 
-| Ruta | Qué hay | Léelo si... |
+## Cómo funciona
+
+### 1. Procesamiento de las normas (una vez por norma)
+
+```
+Norma original (PDF/HTML)
+   │  se guarda tal cual                                 → MinIO
+   ▼
+Markdown limpio                                          → MinIO
+   │
+   ▼
+Árbol de la norma: capítulos, secciones, artículos       → Postgres
+   │
+   ├──► Resúmenes de cada sección, capítulo y norma      → Postgres
+   ├──► Embeddings de cada artículo con su contexto      → Postgres (pgvector)
+   └──► Grafo: contiene, modifica, deroga, remite a      → Neo4j
+```
+
+- **El artículo es la unidad.** Se busca, se cita y se verifica por artículo (o parágrafo). Las normas no se cortan en ventanas de tamaño fijo.
+- **Los resúmenes sirven para navegar, no para citar.** Cada sección y capítulo lleva un resumen que el agente lee para decidir por dónde bajar. Lo que se cita siempre es el texto literal del artículo.
+- **Cada etapa se puede repetir.** Los identificadores son fijos (`acuerdo-008-2008-csu#art-15`) y cada etapa guarda su estado. Si algo falla, se vuelve a correr y sigue donde iba. Si una norma cambia, se reprocesa solo lo que depende de ella.
+
+### 2. Respuesta a una pregunta
+
+El agente tiene estas herramientas:
+
+| Herramienta | Qué hace | Ejemplo de uso |
 |---|---|---|
-| [`tareas/`](tareas/) | La guía de cada sprint | Quieres saber qué te toca |
-| [`rag/`](rag/) | El código: un archivo por pieza (partir, buscar, responder, verificar) | Vas a programar |
-| [`datos/`](datos/) | Las normas en Markdown, los chunks y el examen de preguntas | Necesitas entender los datos |
-| [`datos/normas/`](datos/normas/) | El corpus: una norma por archivo, ya en texto limpio | Vas a partir o ampliar el corpus |
-| `evaluar.py` | Mide un buscador contra el examen: `python evaluar.py rag.<modulo>` | Quieres tu número |
-| `tests/` | Pruebas de cada pieza | Vas a abrir un PR (todo PR lleva una prueba) |
-| [`docs/`](docs/) | La página del proyecto y los diagramas de flujo | Quieres ver el sistema completo |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Issues, tablero y pull requests | Vas a entregar |
-| [`decisiones.md`](decisiones.md) | Lo que se ha decidido y por qué | Te preguntas por qué algo es así |
-| [`recursos.md`](recursos.md) | Videos y lecturas del grupo | Quieres estudiar |
+| `explorar_arbol` | Muestra las partes de una norma con su resumen | «¿Qué dice el estatuto sobre cancelaciones?» |
+| `buscar_semantico` | Busca artículos por significado (embeddings) | «¿Me pueden sacar de la universidad si me va mal?» |
+| `buscar_palabras` | Busca artículos por palabras clave (BM25) | «¿Cómo se calcula el P.A.P.A.?» |
+| `consultar_grafo` | Muestra qué modifica, deroga o reglamenta un artículo, y a qué remite | «¿Sigue vigente el artículo 42?» |
+| `leer_articulos` | Trae el texto literal de los artículos | Antes de responder, para citar |
+
+Con ellas, el agente:
+
+1. Decide si necesita buscar o si puede responder con la conversación.
+2. Reformula la pregunta en una o varias consultas con el lenguaje de la norma.
+3. Elige herramientas, consulta y junta lo que encuentra.
+4. Responde citando el artículo y una frase copiada literalmente.
+5. Antes de mostrar la respuesta, el sistema **comprueba por código** que la frase citada existe en ese artículo. Si no existe, responde «no encontré sustento».
+
+Las herramientas también se exponen como un **servidor MCP**, para que cualquier asistente compatible pueda consultarlas. El acceso queda restringido a cuentas `@unal.edu.co`.
+
+### 3. Medición
+
+Cada herramienta y el agente completo se miden contra un examen de preguntas con su artículo correcto ([`datos/preguntas.jsonl`](datos/preguntas.jsonl)). Se mide qué tan seguido el artículo correcto aparece entre los primeros 5 resultados, si la cita pasa la verificación, si el sistema se abstiene cuando la norma no responde la pregunta, y cuánto cuesta cada respuesta. El RAG ingenuo es la línea base: una herramienta o un cambio se adopta solo si mejora el número.
+
+## Infraestructura
+
+| Servicio | Para qué |
+|---|---|
+| **Postgres 17 + pgvector** | Fichas de las normas, árbol de artículos, embeddings, estado del pipeline y registro de uso |
+| **Neo4j 5** | Grafo de relaciones entre normas y artículos |
+| **MinIO** | Documentos originales y su versión en Markdown |
+
+Cada servicio corre con Docker Compose y lee sus credenciales de un `.env` propio:
+
+```bash
+docker compose up -d     # dentro de la carpeta de cada servicio
+```
 
 ## Estado
 
-- **Sprint 1, cierre:** viernes 27 de noviembre, 8 p. m. RAG mínimo de punta a punta sobre el Estatuto Estudiantil, con una pieza por persona.
-- **Sprint fundido 2+3** (27-11 al 4-12): más normas y calendario, mejoras medidas, interfaz desplegada y prueba con estudiantes.
-- **Demo de la primera versión:** viernes 11 de diciembre.
-- Nos reunimos los viernes a las 8 p. m. Todos rotamos por datos, búsqueda, modelo y evaluación.
+| Pieza | Estado |
+|---|---|
+| Corpus inicial: Estatuto Estudiantil (Acuerdo 008 de 2008) en Markdown | Listo ([`datos/normas/`](datos/normas/)) |
+| Examen de preguntas | Listo ([`datos/preguntas.jsonl`](datos/preguntas.jsonl)) |
+| Bases de datos (Postgres, Neo4j, MinIO) | Listas para levantar con Docker Compose |
+| Árbol de la norma (parser) | Por hacer |
+| Embeddings y búsqueda semántica | Por hacer |
+| Búsqueda por palabras (BM25) | Por hacer |
+| Resúmenes jerárquicos | Por hacer |
+| Grafo normativo | Por hacer |
+| Agente, verificación de cita y servidor MCP | Por hacer |
+| Evaluación comparada contra el RAG ingenuo | Por hacer |
 
-## ¿Tienes una pregunta real sobre la normativa?
+## Mapa del repositorio
 
-[Déjala aquí](https://github.com/Mr-Percival/rag-legal-unal/issues/new?template=pregunta.yml): con esas preguntas medimos si el RAG acierta. La ruta de aprendizaje opcional, por nivel, está en la [página del proyecto](https://mr-percival.github.io/rag-legal-unal/#ruta).
-
-## Equipo
-
-Es un proyecto del Semillero AtarraIA y lo construimos entre todos. Para dudas de organización: [@Mr-Percival](https://github.com/Mr-Percival).
+| Ruta | Qué hay |
+|---|---|
+| [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | El diseño completo: modelo de datos, pipeline, herramientas, evaluación y decisiones abiertas |
+| [`datos/normas/`](datos/normas/) | El corpus: una norma por archivo Markdown, con su ficha arriba |
+| [`datos/preguntas.jsonl`](datos/preguntas.jsonl) | El examen |
+| [`docs/`](docs/) | Documentación técnica del proyecto |
 
 ## Licencia
 
