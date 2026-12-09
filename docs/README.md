@@ -16,3 +16,7 @@ sequenceDiagram
     Buscador-->>Estudiante: 5 chunks
 ```
 ````
+
+## Propuesta v2 de ingesta
+
+[docs/v2/README.md](v2/README.md) reúne arquitectura, contratos, flujos Mermaid, C4, ADR y criterios de aceptación Gherkin de la ingesta asíncrona hasta chunks.
