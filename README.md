@@ -103,6 +103,7 @@ docker compose up -d     # dentro de la carpeta de cada servicio
 | Ruta | Qué hay |
 |---|---|
 | [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | El diseño completo: modelo de datos, pipeline, herramientas, evaluación y decisiones abiertas |
+| [`docs/DATOS.md`](docs/DATOS.md) | El corpus: cómo obtenerlo del Drive, cómo está organizado y su estructura (árbol por documento, grafo entre documentos) |
 | [`datos/normas/`](datos/normas/) | El corpus: una norma por archivo Markdown, con su ficha arriba |
 | [`datos/preguntas.jsonl`](datos/preguntas.jsonl) | El examen |
 | [`docs/`](docs/) | Documentación técnica del proyecto |
