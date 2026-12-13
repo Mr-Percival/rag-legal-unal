@@ -242,7 +242,7 @@ tests/
 | Decisión | Opciones | Criterio |
 |---|---|---|
 | Vectores | pgvector (todo en Postgres) o Qdrant | Empezar con pgvector: una base menos. Pasar a Qdrant solo si el volumen o los filtros lo piden |
-| BM25 | Búsqueda de texto completo de Postgres (`tsvector` en español) o BM25 en memoria | Medir ambos con el examen |
+| BM25 | **Decidido:** BM25 en memoria con una librería de Python, sobre los chunks leídos de Postgres. Descartados por ahora Elasticsearch (un servicio más que sincronizar) y `tsvector` (no es BM25 de verdad) | Si el examen muestra que no alcanza, probar `pg_search` (BM25 dentro de Postgres) |
 | Modelo de embeddings | Multilingüe, con dimensión ≤ 2000 | recall@5 en el examen y costo |
 | LLM del agente | Cualquier proveedor con llamadas a herramientas | Calidad en el examen, costo y latencia |
 | Marco del agente | Bucle propio o un framework de agentes | Empezar con bucle propio; cambiar si la complejidad lo justifica |
